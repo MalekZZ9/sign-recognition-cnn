@@ -121,14 +121,25 @@ def train_step(features, expected_class, parameters, learning_rate):
 
     return loss
 
-expected_class, binary_image = load_sign(reference_folder / "0_0.png")
-features = extract_features(binary_image)
+reference_samples = []
+
+for image_path in sorted(reference_folder.glob("*.png")):
+    expected_class, binary_image = load_sign(image_path)
+    features = extract_features(binary_image)
+    reference_samples.append((features, expected_class))
 
 parameters = initialize_parameters()
-_, before = forward_pass(features, parameters)
+rng = np.random.default_rng(42)
 
-train_step(features, expected_class, parameters, learning_rate=0.01)
+for epoch in range(1, 51):
+    for index in rng.permutation(len(reference_samples)):
+        features, expected_class = reference_samples[index]
+        train_step(features, expected_class, parameters, learning_rate=0.01)
 
-_, after = forward_pass(features, parameters)
-print("Loss before:", cross_entropy(before, expected_class))
-print("Loss after:", cross_entropy(after, expected_class))
+    if epoch == 1 or epoch % 10 == 0:
+        losses = []
+        for features, expected_class in reference_samples:
+            _, probabilities = forward_pass(features, parameters)
+            losses.append(cross_entropy(probabilities, expected_class))
+
+        print(f"Epoch {epoch}: mean loss {np.mean(losses):.4f}")
