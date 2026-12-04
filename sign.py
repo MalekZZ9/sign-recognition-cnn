@@ -76,7 +76,59 @@ def extract_features(binary_image):
 
     return np.array(features)
 
-for image_path in sorted(reference_folder.glob("*.png")):
-    expected_class, binary_image = load_sign(image_path)
-    features = extract_features(binary_image)
-    print(expected_class, features.shape, features)
+def initialize_parameters():
+    rng = np.random.default_rng(42)
+    return {
+        # rng.normal(mean, standard_deviation, size)
+        "hidden_weights": rng.normal(0, 0.05, (10, 16)),
+        "hidden_bias": np.zeros(16),
+        "output_weights": rng.normal(0, 0.05, (16, 10)),
+        "output_bias": np.zeros(10),
+    }
+
+def forward_pass(features, parameters):
+    # @ performs the weighted sums
+    hidden_scores = features @ parameters["hidden_weights"] + parameters["hidden_bias"]
+    hidden = np.maximum(hidden_scores, 0) # applies ReLU
+    scores = hidden @ parameters["output_weights"] + parameters["output_bias"]
+
+    # applies softmax
+    exponentials = np.exp(scores)
+    probabilities = exponentials / exponentials.sum()
+
+    return hidden, probabilities
+
+def cross_entropy(probabilities, expected_class):
+    correct_probability = probabilities[expected_class]
+    return -np.log(correct_probability)
+
+def train_step(features, expected_class, parameters, learning_rate):
+    hidden, probabilities = forward_pass(features, parameters)
+    loss = cross_entropy(probabilities, expected_class)
+
+    output_gradient = probabilities.copy()
+    output_gradient[expected_class] -= 1 # Si-1
+
+    #Backpropagation
+    hidden_gradient = output_gradient @ parameters["output_weights"].T
+    hidden_gradient = hidden_gradient * (hidden > 0) # ReLU derivative
+
+    #np.outer() This function calculates the outer product of two vectors producing a matrix
+    parameters["output_weights"] -= learning_rate * np.outer(hidden, output_gradient)
+    parameters["output_bias"] -= learning_rate * output_gradient
+    parameters["hidden_weights"] -= learning_rate * np.outer(features, hidden_gradient)
+    parameters["hidden_bias"] -= learning_rate * hidden_gradient
+
+    return loss
+
+expected_class, binary_image = load_sign(reference_folder / "0_0.png")
+features = extract_features(binary_image)
+
+parameters = initialize_parameters()
+_, before = forward_pass(features, parameters)
+
+train_step(features, expected_class, parameters, learning_rate=0.01)
+
+_, after = forward_pass(features, parameters)
+print("Loss before:", cross_entropy(before, expected_class))
+print("Loss after:", cross_entropy(after, expected_class))
