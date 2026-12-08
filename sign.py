@@ -3,9 +3,11 @@ from pathlib import Path
 from PIL import Image
 import numpy as np
 
+def class_from_filename(image_path):
+    return int(image_path.stem.split("_", 1)[0])
 
 def load_sign(image_path):
-    expected_class = int(image_path.stem.split("_", 1)[0])
+    expected_class = class_from_filename(image_path)
     with Image.open(image_path) as image:
         gray_pixels = np.array(image.convert("L"))
     binary_image = (gray_pixels < 128).astype(np.uint8)
@@ -121,25 +123,76 @@ def train_step(features, expected_class, parameters, learning_rate):
 
     return loss
 
-reference_samples = []
+def select_training_paths(folder):
+    paths_by_class = [[] for _ in range(10)]
+    for image_path in folder.glob("*.png"):
+        label = class_from_filename(image_path)
+        paths_by_class[label].append(image_path)
 
-for image_path in sorted(reference_folder.glob("*.png")):
-    expected_class, binary_image = load_sign(image_path)
-    features = extract_features(binary_image)
-    reference_samples.append((features, expected_class))
+    rng = np.random.default_rng(42)
+    training_paths = []
+    validation_paths = []
+
+    for paths in paths_by_class:
+        paths.sort()
+        indices = rng.choice(len(paths), size=120, replace=False)
+        # replace=False to prevent selecting the same index twice
+        training_paths.extend(paths[index] for index in indices[:100])
+        validation_paths.extend(paths[index] for index in indices[100:])
+
+    return training_paths, validation_paths
+
+def build_feature_dataset(image_paths):
+    feature_rows = []
+    labels = []
+
+    for image_path in image_paths:
+        expected_class, binary_image = load_sign(image_path)
+        feature_rows.append(extract_features(binary_image))
+        labels.append(expected_class)
+
+    # np.stack() joins multiple arrays to a matrix.
+    return np.stack(feature_rows, axis=0), np.array(labels, dtype=int)
+
+def accuracy(feature_rows, labels, parameters):
+    correct = 0
+
+    for features, expected_class in zip(feature_rows, labels, strict=True):
+        _, probabilities = forward_pass(features, parameters)
+        predicted_class = np.argmax(probabilities)
+        correct += int(predicted_class == expected_class)
+
+    return correct / len(labels)
+
+training_folder = program_folder.parent / "db" / "training"
+training_paths, validation_paths = select_training_paths(training_folder)
+
+print("Training images:", len(training_paths))
+print("Validation images:", len(validation_paths))
+print("Shared paths:", len(set(training_paths) & set(validation_paths)))
+
+training_features, training_labels = build_feature_dataset(training_paths)
+validation_features, validation_labels = build_feature_dataset(validation_paths)
+
+print("Training shapes:", training_features.shape, training_labels.shape)
+print("Validation shapes:", validation_features.shape, validation_labels.shape)
 
 parameters = initialize_parameters()
 rng = np.random.default_rng(42)
+learning_rate = 0.005
 
-for epoch in range(1, 51):
-    for index in rng.permutation(len(reference_samples)):
-        features, expected_class = reference_samples[index]
-        train_step(features, expected_class, parameters, learning_rate=0.01)
+for epoch in range(1, 21):
+    training_loss = 0.0
 
-    if epoch == 1 or epoch % 10 == 0:
-        losses = []
-        for features, expected_class in reference_samples:
-            _, probabilities = forward_pass(features, parameters)
-            losses.append(cross_entropy(probabilities, expected_class))
+    for index in rng.permutation(len(training_labels)):
+        training_loss += train_step(
+            training_features[index],
+            training_labels[index],
+            parameters,
+            learning_rate,
+        )
 
-        print(f"Epoch {epoch}: mean loss {np.mean(losses):.4f}")
+    mean_loss = training_loss / len(training_labels)
+    validation_accuracy = accuracy(validation_features, validation_labels, parameters)
+
+    print(f"Epoch {epoch:02d} | loss {mean_loss:.4f} | validation {validation_accuracy:.1%}")
