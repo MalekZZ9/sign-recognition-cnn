@@ -94,32 +94,46 @@ def forward_pass(features, parameters):
     hidden = np.maximum(hidden_scores, 0) # applies ReLU
     scores = hidden @ parameters["output_weights"] + parameters["output_bias"]
 
-    # applies softmax
-    exponentials = np.exp(scores)
-    probabilities = exponentials / exponentials.sum()
+    # applying softmax
+    # exponentials = np.exp(scores)
+    # probabilities = exponentials / exponentials.sum()
+
+    # apply stable version of softmax to avoid overflow
+
+    # keepdims=True preserves the matrix dimensions
+    shifted_scores = scores - scores.max(axis=-1, keepdims=True)
+    exponentials = np.exp(shifted_scores)
+    probabilities = exponentials / exponentials.sum(axis=-1, keepdims=True)
 
     return hidden, probabilities
 
-def cross_entropy(probabilities, expected_class):
-    correct_probability = probabilities[expected_class]
-    return -np.log(correct_probability)
+def cross_entropy(probabilities, labels):
+    # new lines to handle batch of images
+    probabilities = np.atleast_2d(probabilities)
+    labels = np.atleast_1d(labels)
+    rows = np.arange(len(labels))
+
+    correct_probabilities = probabilities[rows, labels]
+    return -np.log(correct_probabilities).mean()
 
 def train_step(features, expected_class, parameters, learning_rate):
+    features = np.atleast_2d(features)
+    expected_classes = np.atleast_1d(expected_class)
     hidden, probabilities = forward_pass(features, parameters)
-    loss = cross_entropy(probabilities, expected_class)
+    loss = cross_entropy(probabilities, expected_classes)
 
     output_gradient = probabilities.copy()
-    output_gradient[expected_class] -= 1 # Si-1
+    output_gradient[np.arange(len(expected_classes)), expected_classes] -= 1 # Si-1
+    output_gradient /= len(expected_classes)
 
     #Backpropagation
     hidden_gradient = output_gradient @ parameters["output_weights"].T
     hidden_gradient = hidden_gradient * (hidden > 0) # ReLU derivative
 
-    #np.outer() This function calculates the outer product of two vectors producing a matrix
-    parameters["output_weights"] -= learning_rate * np.outer(hidden, output_gradient)
-    parameters["output_bias"] -= learning_rate * output_gradient
-    parameters["hidden_weights"] -= learning_rate * np.outer(features, hidden_gradient)
-    parameters["hidden_bias"] -= learning_rate * hidden_gradient
+    parameters["output_weights"] -= learning_rate * (hidden.T @ output_gradient)
+    parameters["output_bias"] -= learning_rate * output_gradient.sum(axis=0)
+    parameters["hidden_weights"] -= learning_rate * (features.T @ hidden_gradient)
+    parameters["hidden_bias"] -= learning_rate * hidden_gradient.sum(axis=0)
 
     return loss
 
@@ -182,20 +196,28 @@ def train():
     rng = np.random.default_rng(42)
     learning_rate = 0.005
 
+    batch_size = 32
+
     for epoch in range(1, 101):
         training_loss = 0.0
+        shuffled_indices = rng.permutation(len(training_labels))
 
-        for index in rng.permutation(len(training_labels)):
-            training_loss += train_step(
-                training_features[index],
-                training_labels[index],
+        for start in range(0, len(shuffled_indices), batch_size):
+            batch_indices = shuffled_indices[start:start + batch_size]
+            expected_classes = training_labels[batch_indices]
+
+            batch_loss = train_step(
+                training_features[batch_indices],
+                expected_classes,
                 parameters,
                 learning_rate,
             )
+            training_loss += batch_loss * len(batch_indices)
 
         mean_loss = training_loss / len(training_labels)
-        validation_accuracy = accuracy(validation_features, validation_labels, parameters)
-
+        validation_accuracy = accuracy(
+            validation_features, validation_labels, parameters
+        )
         print(f"Epoch {epoch:02d} | loss {mean_loss:.4f} | validation {validation_accuracy:.1%}")
 
     parameters_path = program_folder / "parameters.npz"
@@ -213,8 +235,24 @@ def test_one_image():
     _, probabilities = forward_pass(features, parameters)
     predicted_class = int(np.argmax(probabilities))
 
+    feature_batch = np.stack([features, features])
+    _, batch_probabilities = forward_pass(feature_batch, parameters)
+
+    print("Batch shape:", batch_probabilities.shape)
+    print("Probability sum per image:", batch_probabilities.sum(axis=1))
+
+    check_parameters = initialize_parameters()
+    batch_labels = np.array([expected_class, expected_class])
+
+    loss_before = train_step(feature_batch, batch_labels, check_parameters, 0.01)
+    _, after_probabilities = forward_pass(feature_batch, check_parameters)
+    loss_after = cross_entropy(after_probabilities, batch_labels)
+
+    print("Batch loss before:", loss_before)
+    print("Batch loss after:", loss_after)
+
     print("Expected class:", expected_class)
     print("Predicted class:", predicted_class)
 
 if __name__ == "__main__":
-    test_one_image()
+    train()
