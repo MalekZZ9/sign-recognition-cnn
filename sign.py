@@ -186,17 +186,18 @@ def train():
     parameters = load_parameters()
     print("Loaded saved parameters for continued training.")
     training_folder = program_folder.parent / "db" / "training"
+    #training_folder = program_folder.parent / "1_M_Training"
     training_paths = sorted(training_folder.glob("*.png"))
     print("Training images:", len(training_paths))
 
     training_features, training_labels = build_feature_dataset(training_paths)
     print("Training shapes:", training_features.shape, training_labels.shape)
     rng = np.random.default_rng(42)
-    learning_rate = 0.005
+    learning_rate = 0.01
 
-    batch_size = 32
+    batch_size = 10
 
-    for epoch in range(1, 11):
+    for epoch in range(1, 401):
         training_loss = 0.0
         shuffled_indices = rng.permutation(len(training_labels))
 
