@@ -164,35 +164,57 @@ def accuracy(feature_rows, labels, parameters):
 
     return correct / len(labels)
 
-training_folder = program_folder.parent / "db" / "training"
-training_paths, validation_paths = select_training_paths(training_folder)
+def train():
+    training_folder = program_folder.parent / "db" / "training"
+    training_paths, validation_paths = select_training_paths(training_folder)
 
-print("Training images:", len(training_paths))
-print("Validation images:", len(validation_paths))
-print("Shared paths:", len(set(training_paths) & set(validation_paths)))
+    print("Training images:", len(training_paths))
+    print("Validation images:", len(validation_paths))
+    print("Shared paths:", len(set(training_paths) & set(validation_paths)))
 
-training_features, training_labels = build_feature_dataset(training_paths)
-validation_features, validation_labels = build_feature_dataset(validation_paths)
+    training_features, training_labels = build_feature_dataset(training_paths)
+    validation_features, validation_labels = build_feature_dataset(validation_paths)
 
-print("Training shapes:", training_features.shape, training_labels.shape)
-print("Validation shapes:", validation_features.shape, validation_labels.shape)
+    print("Training shapes:", training_features.shape, training_labels.shape)
+    print("Validation shapes:", validation_features.shape, validation_labels.shape)
 
-parameters = initialize_parameters()
-rng = np.random.default_rng(42)
-learning_rate = 0.005
+    parameters = initialize_parameters()
+    rng = np.random.default_rng(42)
+    learning_rate = 0.005
 
-for epoch in range(1, 21):
-    training_loss = 0.0
+    for epoch in range(1, 101):
+        training_loss = 0.0
 
-    for index in rng.permutation(len(training_labels)):
-        training_loss += train_step(
-            training_features[index],
-            training_labels[index],
-            parameters,
-            learning_rate,
-        )
+        for index in rng.permutation(len(training_labels)):
+            training_loss += train_step(
+                training_features[index],
+                training_labels[index],
+                parameters,
+                learning_rate,
+            )
 
-    mean_loss = training_loss / len(training_labels)
-    validation_accuracy = accuracy(validation_features, validation_labels, parameters)
+        mean_loss = training_loss / len(training_labels)
+        validation_accuracy = accuracy(validation_features, validation_labels, parameters)
 
-    print(f"Epoch {epoch:02d} | loss {mean_loss:.4f} | validation {validation_accuracy:.1%}")
+        print(f"Epoch {epoch:02d} | loss {mean_loss:.4f} | validation {validation_accuracy:.1%}")
+
+    parameters_path = program_folder / "parameters.npz"
+    np.savez(parameters_path, **parameters)
+    print("Saved parameters to:", parameters_path)
+
+
+def test_one_image():
+    with np.load(program_folder / "parameters.npz") as saved:
+        parameters = {name: saved[name] for name in saved.files}
+
+    image_path = program_folder.parent / "db" / "testing" / "0_0.png"
+    expected_class, binary_image = load_sign(image_path)
+    features = extract_features(binary_image)
+    _, probabilities = forward_pass(features, parameters)
+    predicted_class = int(np.argmax(probabilities))
+
+    print("Expected class:", expected_class)
+    print("Predicted class:", predicted_class)
+
+if __name__ == "__main__":
+    test_one_image()
